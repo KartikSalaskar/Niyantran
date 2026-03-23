@@ -1,12 +1,24 @@
-from flask import Flask,request,jsonify
+from flask import Flask, request, jsonify
+from flask_cors import CORS
 from model_loader import predict_flood
 import csv
 from datetime import datetime
+import pandas as pd
+import os
 
 app = Flask(__name__)
+CORS(app)  # allow frontend access
 
-@app.route('/predict',methods=['POST'])
+DATA_FILE = "../data_logs/sensor_data.csv"
 
+# ---------- Ensure CSV has header ----------
+if not os.path.exists(DATA_FILE):
+    with open(DATA_FILE, 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(["time", "rain", "water_level", "temperature", "humidity", "risk"])
+
+# ---------- PREDICT ENDPOINT ----------
+@app.route('/predict', methods=['POST'])
 def predict():
 
     data = request.get_json()
@@ -16,14 +28,33 @@ def predict():
     temp = data['temp']
     humidity = data['humidity']
 
-    risk = predict_flood(rain,water,temp,humidity)
+    risk = predict_flood(rain, water, temp, humidity)
 
-    with open('../data_logs/sensor_data.csv','a',newline='') as f:
+    # save to CSV
+    with open(DATA_FILE, 'a', newline='') as f:
         writer = csv.writer(f)
-        writer.writerow([datetime.now(),rain,water,temp,humidity,risk])
+        writer.writerow([datetime.now(), rain, water, temp, humidity, risk])
 
-    return jsonify({"risk":risk})
+    return jsonify({
+        "rain": rain,
+        "water_level": water,
+        "temperature": temp,
+        "humidity": humidity,
+        "risk": risk
+    })
 
 
+# ---------- GET LATEST DATA ----------
+@app.route('/latest', methods=['GET'])
+def latest():
+    try:
+        df = pd.read_csv(DATA_FILE)
+        last = df.iloc[-1].to_dict()
+        return jsonify(last)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ---------- RUN SERVER ----------
 if __name__ == '__main__':
-    app.run(host="0.0.0.0",port=5000)
+    app.run(host="0.0.0.0", port=5000, debug=True)
